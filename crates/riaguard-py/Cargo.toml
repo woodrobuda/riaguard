@@ -1,0 +1,18 @@
+[workspace]
+
+[package]
+name = "riaguard-py"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+authors = ["Roy Woods"]
+publish = false
+description = "Optional PyO3 bindings. The Python package on import riaguard stays the reference."
+
+[lib]
+name = "riaguard_rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+riaguard = { path = "../riaguard" }
+pyo3 = { version = "0.23", features = ["extension-module"] }

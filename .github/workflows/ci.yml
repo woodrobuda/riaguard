@@ -30,3 +30,19 @@ jobs:
           python-version: "3.12"
       - name: alert text follows docs/ALERT_WORDING.md (no prescriptive language)
         run: python scripts/check_alert_wording.py
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python reference for the parity harness
+        run: pip install -e ".[dev]"
+      - name: Rust tests
+        run: cargo test --workspace
+      - name: Python versus Rust parity
+        run: cargo run -p parity --quiet
+      - name: Python tests still pass on this job
+        run: pytest -q
