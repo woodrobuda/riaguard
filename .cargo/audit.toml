@@ -1,0 +1,20 @@
+# Copyright 2026 Roy Woods
+# SPDX-License-Identifier: Apache-2.0
+#
+# cargo-audit configuration. Each entry is an unmaintained advisory with no
+# patched release. Do not add an id here for a vulnerability that has a fix
+# or for a soundness bug. Justifications are the comments on each id.
+
+[advisories]
+ignore = [
+    # chrono 0.4.46 is unmaintained (RUSTSEC-2026-0543) and no patched release
+    # exists. riaguard uses it for business-day calendars and RFC3339
+    # timestamps, not for certificate times or other security boundaries.
+    # Revisit if the calendar code moves to a maintained time crate.
+    "RUSTSEC-2026-0543",
+    # paste 1.0.15 is unmaintained (RUSTSEC-2024-0436) and no fixed upgrade
+    # exists. It is a transitive macro dependency of simba, pulled in by
+    # statrs, and riaguard does not call it. The advisory assigns no
+    # vulnerability. Revisit when the numeric stack drops paste.
+    "RUSTSEC-2024-0436",
+]

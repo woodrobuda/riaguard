@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>riaguard advisory chat</title>
+<style>
+  body { font-family: Georgia, serif; margin: 0; background: #f4f1ea; color: #1c1915; }
+  header, main { max-width: 42rem; margin: 0 auto; padding: 1rem 1.2rem; }
+  header { background: #1c1915; color: #f4f1ea; }
+  .banner { background: #efe6c9; border: 1px solid #c4b27a; padding: 0.8rem 1rem; margin: 1rem 0; }
+  label { display: block; margin-top: 0.8rem; font-size: 0.9rem; }
+  input, textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 0.4rem; }
+  button { margin-top: 0.8rem; font: inherit; padding: 0.4rem 0.8rem; }
+  pre { white-space: pre-wrap; background: #fff; padding: 0.8rem; border: 1px solid #ddd; }
+  .muted { color: #5c564c; font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Advisory chat</h1>
+  <p class="muted">Drafts only. A person approves anything that leaves this page. Analysis, not advice.</p>
+</header>
+<main>
+  <div class="banner">
+    Research aid. Not investment advice. No order is placed. Turning AI off in the product configuration
+    stops this page from being served.
+  </div>
+  <label>Access token
+    <input id="token" type="password" autocomplete="off" />
+  </label>
+  <label>Question
+    <textarea id="q" rows="4"></textarea>
+  </label>
+  <button id="send" type="button">Ask</button>
+  <h2>Draft</h2>
+  <pre id="out">No draft yet.</pre>
+</main>
+<script>
+const out = document.getElementById("out");
+document.getElementById("send").addEventListener("click", async () => {
+  const token = document.getElementById("token").value;
+  const content = document.getElementById("q").value;
+  out.textContent = "Waiting...";
+  const res = await fetch("/api/chat", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "authorization": "Bearer " + token
+    },
+    body: JSON.stringify({ messages: [{ role: "user", content }] })
+  });
+  const body = await res.text();
+  out.textContent = res.status + "\n" + body;
+});
+</script>
+</body>
+</html>

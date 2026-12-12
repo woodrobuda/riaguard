@@ -1,0 +1,13 @@
+[package]
+name = "parity"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+riaguard = { path = "../riaguard" }
+riaguard-cli = { path = "../riaguard-cli" }
+serde_json.workspace = true
+chrono.workspace = true

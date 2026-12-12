@@ -1,0 +1,23 @@
+[package]
+name = "riaguard-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "JSON CLI for the Rust riaguard port. Same contract as python -m riaguard."
+
+[lib]
+name = "riaguard_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "riaguard"
+path = "src/main.rs"
+
+[dependencies]
+riaguard = { path = "../riaguard" }
+riaguard-ai = { path = "../riaguard-ai" }
+ai_access = { path = "../ai_access" }
+serde_json.workspace = true
+chrono.workspace = true

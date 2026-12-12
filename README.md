@@ -68,6 +68,15 @@ python scripts/phase1_research.py      # reproduces docs/reports/phase1_results.
 symbol/mode/family cases. Most of their value is lower drawdown in long-flat mode, not higher returns. See
 [docs/reports/phase1_results.md](docs/reports/phase1_results.md), [docs/BACKTESTING.md](docs/BACKTESTING.md) and [docs/DATA.md](docs/DATA.md).
 
+## Rust port
+
+The Python package remains the reference. A Rust port lives under `crates/` on the same Apache-2.0 terms and does not place orders. `python -m riaguard` and the Rust binary `riaguard` speak the JSON contract in [docs/CLI_CONTRACT.md](docs/CLI_CONTRACT.md). Parity against the Python reference is in [docs/PARITY.md](docs/PARITY.md). The optional local AI layer is off unless `RIAGUARD_AI=on`; see [docs/USER_MANUAL.md](docs/USER_MANUAL.md) and [docs/DEVELOPER_SPEC.md](docs/DEVELOPER_SPEC.md).
+
+```bash
+cargo test --workspace
+cargo run -p parity
+```
+
 ## Layout
 | module | what |
 |---|---|
