@@ -56,8 +56,9 @@ fn main() {
         "\n**Summary:** {matches} match, {gaps} gap, {fails} fail, {} ops.\n",
         rows.len()
     ));
-    std::fs::create_dir_all("docs").ok();
-    std::fs::write("docs/PARITY.md", &md).expect("write parity");
+    let root = repo_root();
+    std::fs::create_dir_all(root.join("docs")).ok();
+    std::fs::write(root.join("docs/PARITY.md"), &md).expect("write parity");
     println!("{md}");
     if fails > 0 {
         std::process::exit(1);
@@ -150,12 +151,12 @@ fn diff(a: &Value, b: &Value, atol: f64, rtol: f64, path: &str) -> Option<String
 }
 
 fn python_batch(cases: &[Value]) -> Vec<Value> {
-    let mut child = Command::new("python3")
+    let mut child = Command::new(python_bin())
         .args(["-c", "import json,sys\nfrom riaguard.cli import dispatch\nfor line in sys.stdin:\n    line=line.strip()\n    if not line: continue\n    body,code=dispatch(json.loads(line))\n    print(json.dumps({'body':body,'code':code}))\n"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .current_dir(env_root())
+        .current_dir(repo_root())
         .spawn()
         .expect("python");
     {
@@ -175,8 +176,27 @@ fn python_batch(cases: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-fn env_root() -> &'static str {
-    "/workspace"
+/// Checkout root. `CARGO_MANIFEST_DIR` is absolute, so this is the repo on CI
+/// (`/home/runner/work/...`) and in a local checkout. A hardcoded path made
+/// `Command` fail with "No such file or directory" when the runner cwd was not
+/// `/workspace`.
+fn repo_root() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn python_bin() -> &'static str {
+    for name in ["python3", "python"] {
+        if Command::new(name)
+            .arg("-c")
+            .arg("import sys")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+        {
+            return name;
+        }
+    }
+    "python3"
 }
 
 fn closes(n: usize) -> Vec<f64> {
