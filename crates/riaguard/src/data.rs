@@ -3,11 +3,9 @@
 
 //! CSV load and synthetic series.
 //!
-//! `synthetic_prices` / `synthetic_ticks` follow the same model as the Python
-//! reference (geometric Brownian motion, business-day index, exponential gaps).
-//! The random stream is **not** bit-identical to NumPy's Generator. Pass explicit
-//! arrays when a shared input is required. Network fetch is optional and falls
-//! back to synthetic data.
+//! `synthetic_prices` / `synthetic_ticks` follow `src/riaguard/data.py`, including
+//! NumPy's default `Generator` (PCG64 and the ziggurat normal and exponential
+//! samplers). Network fetch is optional and falls back to synthetic data.
 
 use std::fs::File;
 use std::io::Read;
@@ -17,6 +15,7 @@ use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use flate2::read::GzDecoder;
 
 use crate::calendar::{bdate_range, parse_naive_date};
+use crate::numpy_rng::{numpy_round_half_even, NumpyRng};
 use crate::{msg, Result};
 
 const PI: f64 = std::f64::consts::PI;
@@ -38,44 +37,6 @@ pub struct Ticks {
     pub size: Vec<f64>,
 }
 
-/// Deterministic generator used by the Rust synthetic series. Not NumPy's PCG64.
-struct Rng {
-    state: u64,
-}
-
-impl Rng {
-    fn new(seed: u64) -> Self {
-        Self {
-            state: seed
-                .wrapping_add(0x9E3779B97F4A7C15)
-                .wrapping_mul(0xBF58476D1CE4E5B9)
-                | 1,
-        }
-    }
-    fn next_u64(&mut self) -> u64 {
-        self.state = self
-            .state
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        self.state
-    }
-    fn uniform(&mut self) -> f64 {
-        ((self.next_u64() >> 11) as f64) / ((1u64 << 53) as f64)
-    }
-    fn normal(&mut self) -> f64 {
-        let u1 = self.uniform().max(1e-12);
-        let u2 = self.uniform();
-        (-2.0 * u1.ln()).sqrt() * (2.0 * PI * u2).cos()
-    }
-    fn exponential(&mut self, mean: f64) -> f64 {
-        -mean * (1.0 - self.uniform()).ln()
-    }
-    fn integers(&mut self, low: i64, high: i64) -> i64 {
-        let span = (high - low).max(1) as u64;
-        low + (self.next_u64() % span) as i64
-    }
-}
-
 pub fn synthetic_prices(
     n: usize,
     seed: u64,
@@ -85,41 +46,45 @@ pub fn synthetic_prices(
     cycle_amp: f64,
     start: &str,
 ) -> Result<Ohlcv> {
-    let mut rng = Rng::new(seed);
-    let mut logp = (100.0_f64).ln();
-    let mut close = Vec::with_capacity(n);
-    for t in 0..n {
-        let r = mu + sigma * rng.normal();
-        logp += r + cycle_amp * (2.0 * PI * t as f64 / cycle_period).sin();
-        // Python adds the cycle inside the cumsum of the level, not on the increment only.
-        // logp = log(100) + cumsum(r) + cycle_amp * sin(...)
-        // My loop added the sine into the increment, which compounds. Fix below.
-        let _ = logp;
-        close.push(0.0);
+    if n == 0 {
+        return Ok(Ohlcv {
+            index: vec![],
+            open: vec![],
+            high: vec![],
+            low: vec![],
+            close: vec![],
+            volume: vec![],
+        });
     }
-    // Recompute correctly.
-    let mut rng = Rng::new(seed);
+    let mut rng = NumpyRng::seed(seed);
     let mut returns = Vec::with_capacity(n);
     for _ in 0..n {
-        returns.push(mu + sigma * rng.normal());
+        returns.push(mu + sigma * rng.standard_normal());
     }
+    let mut close = Vec::with_capacity(n);
     let mut level = (100.0_f64).ln();
     for (t, r) in returns.iter().enumerate() {
         level += r;
-        close[t] = (level + cycle_amp * (2.0 * PI * t as f64 / cycle_period).sin()).exp();
+        close.push((level + cycle_amp * (2.0 * PI * t as f64 / cycle_period).sin()).exp());
     }
     let mut open = Vec::with_capacity(n);
     open.push(close[0]);
     for i in 1..n {
         open.push(close[i - 1]);
     }
+    let mut spreads = Vec::with_capacity(n);
+    for _ in 0..n {
+        spreads.push(rng.normal(0.0, sigma / 2.0).abs());
+    }
     let mut high = Vec::with_capacity(n);
     let mut low = Vec::with_capacity(n);
     let mut volume = Vec::with_capacity(n);
     for i in 0..n {
-        let spread = rng.normal().abs() * (sigma / 2.0) * close[i];
+        let spread = spreads[i] * close[i];
         high.push(open[i].max(close[i]) + spread);
         low.push(open[i].min(close[i]) - spread);
+    }
+    for _ in 0..n {
         volume.push(rng.integers(100_000, 1_000_000) as f64);
     }
     let start_d = parse_naive_date(start)?;
@@ -145,22 +110,46 @@ pub fn synthetic_ticks(
     mean_gap_s: f64,
     sigma: f64,
 ) -> Result<Ticks> {
-    let mut rng = Rng::new(seed);
+    let mut rng = NumpyRng::seed(seed);
     let origin = parse_ts(start)?;
+    let mut gaps = Vec::with_capacity(n);
+    for _ in 0..n {
+        gaps.push(rng.exponential(mean_gap_s));
+    }
     let mut acc = 0.0;
     let mut index = Vec::with_capacity(n);
+    for gap in gaps {
+        acc += gap;
+        let ns = numpy_round_half_even(acc * 1e9);
+        index.push(origin + chrono::Duration::nanoseconds(ns));
+    }
     let mut price = Vec::with_capacity(n);
     let mut level = 0.0;
+    for _ in 0..n {
+        level += sigma * rng.standard_normal();
+        price.push(100.0 * level.exp());
+    }
     let mut size = Vec::with_capacity(n);
     for _ in 0..n {
-        acc += rng.exponential(mean_gap_s);
-        let ts = origin + chrono::Duration::milliseconds((acc * 1000.0).round() as i64);
-        index.push(ts);
-        level += sigma * rng.normal();
-        price.push(100.0 * level.exp());
         size.push(rng.integers(1, 500) as f64);
     }
     Ok(Ticks { index, price, size })
+}
+
+/// Pandas `Timestamp.isoformat` for a UTC value.
+/// Whole seconds have no fraction. A value on a microsecond boundary uses six
+/// digits. Anything finer uses nine digits. Trailing zeros inside that width stay.
+pub fn format_pandas_iso(dt: DateTime<Utc>) -> String {
+    let ns = dt.timestamp_subsec_nanos();
+    if ns == 0 {
+        return dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, false);
+    }
+    let base = dt.format("%Y-%m-%dT%H:%M:%S");
+    if ns % 1000 == 0 {
+        format!("{base}.{:06}+00:00", ns / 1000)
+    } else {
+        format!("{base}.{ns:09}+00:00")
+    }
 }
 
 pub fn parse_ts(s: &str) -> Result<DateTime<Utc>> {
@@ -343,20 +332,31 @@ fn reqwest_blocking_get(url: &str) -> Result<String> {
     ))
 }
 
-/// Build a Polars frame from an OHLCV table. Callers that want Arrow tables use this.
-pub fn to_polars(frame: &Ohlcv) -> Result<polars::prelude::DataFrame> {
-    use polars::prelude::*;
-    let open = Series::new("open".into(), &frame.open);
-    let high = Series::new("high".into(), &frame.high);
-    let low = Series::new("low".into(), &frame.low);
-    let close = Series::new("close".into(), &frame.close);
-    let volume = Series::new("volume".into(), &frame.volume);
-    DataFrame::new(vec![
-        open.into(),
-        high.into(),
-        low.into(),
-        close.into(),
-        volume.into(),
-    ])
-    .map_err(|e| msg(e.to_string()))
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    #[test]
+    fn pandas_isoformat_widths() {
+        let origin = Utc.with_ymd_and_hms(2024, 1, 2, 14, 30, 0).unwrap();
+        let at = |ns: i64| origin + chrono::Duration::nanoseconds(ns);
+        assert_eq!(format_pandas_iso(at(0)), "2024-01-02T14:30:00+00:00");
+        assert_eq!(
+            format_pandas_iso(at(500_000_000)),
+            "2024-01-02T14:30:00.500000+00:00"
+        );
+        assert_eq!(
+            format_pandas_iso(at(1_000_000)),
+            "2024-01-02T14:30:00.001000+00:00"
+        );
+        assert_eq!(
+            format_pandas_iso(at(609_543_540)),
+            "2024-01-02T14:30:00.609543540+00:00"
+        );
+        assert_eq!(
+            format_pandas_iso(at(10)),
+            "2024-01-02T14:30:00.000000010+00:00"
+        );
+    }
 }

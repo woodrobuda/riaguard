@@ -4,6 +4,7 @@
 //! Walk-forward backtest of simulated positions. No broker, no orders.
 
 use crate::num::{mean, pct_change, shift, std_sample};
+use crate::numpy_rng::NumpyRng;
 use crate::strategies;
 use crate::{msg, Result};
 
@@ -126,13 +127,13 @@ pub fn run_signal(
     }
 }
 
-/// Look-ahead check. Cut points are an internal sampler; the pass/fail result is the contract.
+/// Look-ahead check. Cut indexes are NumPy `Generator.integers`, same seed as Python.
 pub fn assert_causal<F>(mut signal_fn: F, close: &[f64], n_check: usize, seed: u64) -> Result<()>
 where
     F: FnMut(&[f64]) -> Vec<f64>,
 {
     let full = signal_fn(close);
-    for t in sample_cuts(close.len(), n_check, seed, false) {
+    for t in causal_cuts(close.len(), n_check, seed, false) {
         let part = signal_fn(&close[..=t]);
         if part.len() > full.len() || !allclose(&full[..part.len()], &part) {
             return Err(msg(format!(
@@ -245,32 +246,35 @@ fn allclose(a: &[f64], b: &[f64]) -> bool {
     })
 }
 
-fn sample_cuts(n: usize, n_check: usize, seed: u64, engine: bool) -> Vec<usize> {
+/// Cut indexes from `np.random.default_rng(seed).integers`.
+/// Backtest uses `[n/4, n-1)`. Engine uses `[n/4, n-2)`.
+/// The generator is returned so the engine perturbation can continue the same stream.
+pub fn causal_cuts_rng(
+    n: usize,
+    n_check: usize,
+    seed: u64,
+    engine: bool,
+) -> (Vec<usize>, NumpyRng) {
+    let mut rng = NumpyRng::seed(seed);
     if n < 8 {
-        return vec![];
+        return (vec![], rng);
     }
-    let lo = n / 4;
+    let lo = (n / 4) as i64;
     let hi = if engine {
-        n.saturating_sub(2)
+        n.saturating_sub(2) as i64
     } else {
-        n.saturating_sub(1)
+        n.saturating_sub(1) as i64
     };
     if hi <= lo {
-        return vec![];
+        return (vec![], rng);
     }
-    let mut state = seed
-        .wrapping_add(0x9E3779B97F4A7C15)
-        .wrapping_mul(0xBF58476D1CE4E5B9)
-        | 1;
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(n_check);
     for _ in 0..n_check {
-        state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
-        let u = (state >> 33) as usize;
-        out.push(lo + u % (hi - lo));
+        out.push(rng.integers(lo, hi) as usize);
     }
-    out
+    (out, rng)
 }
 
-pub fn sample_cuts_engine(n: usize, n_check: usize, seed: u64) -> Vec<usize> {
-    sample_cuts(n, n_check, seed, true)
+fn causal_cuts(n: usize, n_check: usize, seed: u64, engine: bool) -> Vec<usize> {
+    causal_cuts_rng(n, n_check, seed, engine).0
 }

@@ -4,6 +4,9 @@
 [advisories]
 version = 2
 yanked = "warn"
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono 0.4 is unmaintained and has no patched release. Used for calendar timestamps only, not for security boundaries." },
+]
 
 [licenses]
 version = 2
@@ -24,13 +27,6 @@ allow = [
     "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.8
-
-[[licenses.clarify]]
-crate = "polars-arrow-format"
-expression = "Apache-2.0"
-license-files = [
-    { path = "LICENSE", hash = 0x1 },
-]
 
 [bans]
 multiple-versions = "warn"

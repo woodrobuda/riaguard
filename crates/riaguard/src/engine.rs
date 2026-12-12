@@ -4,7 +4,7 @@
 //! Causal vectorised backtest of simulated positions.
 //! This module never talks to a broker and never places orders.
 
-use crate::backtest::sample_cuts_engine;
+use crate::backtest::causal_cuts_rng;
 use crate::costs::CostModel;
 use crate::metrics::{self, Summary};
 use crate::num::{ewm_std, mean, pct_change, shift};
@@ -311,9 +311,7 @@ where
     F: FnMut(&[f64]) -> Vec<f64>,
 {
     let full = f(close);
-    let cuts = sample_cuts_engine(close.len(), n_check, seed);
-    // A second stream for the perturbation, independent of which cuts were chosen.
-    let mut noise_state = seed ^ 0xA5A5_A5A5_A5A5_A5A5;
+    let (cuts, mut rng) = causal_cuts_rng(close.len(), n_check, seed, true);
     for t in cuts {
         let part = f(&close[..=t]);
         if part.len() > full.len() || !allclose(&full[..part.len()], &part) {
@@ -324,18 +322,13 @@ where
         if perturb {
             let mut c2 = close.to_vec();
             let mut acc = 0.0;
-            for i in t + 1..close.len() {
-                noise_state = noise_state
-                    .wrapping_mul(6364136223846793005)
-                    .wrapping_add(1442695040888963407);
-                let u1 = ((noise_state >> 11) as f64) / ((1u64 << 53) as f64);
-                noise_state = noise_state
-                    .wrapping_mul(6364136223846793005)
-                    .wrapping_add(1442695040888963407);
-                let u2 = ((noise_state >> 11) as f64) / ((1u64 << 53) as f64);
-                let z =
-                    (-2.0 * u1.max(1e-12).ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos();
-                acc += 0.05 * z;
+            let n_noise = close.len().saturating_sub(t + 1);
+            let mut noise = Vec::with_capacity(n_noise);
+            for _ in 0..n_noise {
+                noise.push(rng.normal(0.0, 0.05));
+            }
+            for (k, i) in (t + 1..close.len()).enumerate() {
+                acc += noise[k];
                 c2[i] = close[t] * acc.exp();
             }
             let alt = f(&c2);

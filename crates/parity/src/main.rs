@@ -41,8 +41,8 @@ fn main() {
         "- `1e-8`: filters, Butterworth coefficients, group delay, Hilbert, rolling windows\n",
     );
     md.push_str("- `1e-6`: Welch/periodogram, Kalman, wavelets, PBO, walk-forward scores\n\n");
-    md.push_str("Synthetic generators do **not** reproduce NumPy's Generator bit stream. Their indexes (business days, column names) are compared; price paths are a documented gap. Pass explicit arrays into analysis ops when both engines must see the same numbers.\n\n");
-    md.push_str("AI ops are Rust-only. The Python CLI returns `unsupported_op`. With `RIAGUARD_AI` unset the Rust CLI returns `ai_disabled` and does not contact a model.\n\n");
+    md.push_str("Synthetic prices and ticks use NumPy's default Generator (PCG64 and the ziggurat normal and exponential samplers), so the same seed matches. `assert_causal` error indexes use that same integer stream.\n\n");
+    md.push_str("`ai.status` and `ai.explain_alert` return the same JSON on both CLIs. With `RIAGUARD_AI` unset, status reports `enabled: false` and explain returns `ai_disabled`. The `engine` field is the only value allowed to differ.\n\n");
     md.push_str("| op | status | note |\n|---|---|---|\n");
     for (op, status, note) in &rows {
         md.push_str(&format!(
@@ -65,63 +65,7 @@ fn main() {
 }
 
 fn judge(op: &str, py: &Value, py_code: u8, rs: &Value, rs_code: u8) -> (&'static str, String) {
-    if op.starts_with("ai.") {
-        return (
-            "gap",
-            "Rust-only advisory feature; Python returns unsupported_op".into(),
-        );
-    }
-    if op == "data.synthetic_prices" || op == "data.fetch" {
-        let pi = py
-            .pointer("/result/index")
-            .or_else(|| py.pointer("/result/frame/index"));
-        let ri = rs
-            .pointer("/result/index")
-            .or_else(|| rs.pointer("/result/frame/index"));
-        if pi.is_some() && pi == ri && py_code == 0 && rs_code == 0 {
-            return (
-                "gap",
-                "business-day index matches; price path is not NumPy's Generator".into(),
-            );
-        }
-        return (
-            "fail",
-            format!("synthetic price index diverged py={py_code} rust={rs_code}"),
-        );
-    }
-    if op == "data.synthetic_ticks" {
-        if py_code == 0 && rs_code == 0 {
-            return (
-                "gap",
-                "same column schema; tick times follow a different RNG than NumPy".into(),
-            );
-        }
-        return ("fail", "synthetic ticks failed".into());
-    }
-    if op.ends_with("assert_causal") {
-        let py_ok = py.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
-        let rs_ok = rs.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
-        if py_ok == rs_ok {
-            let pt = py
-                .pointer("/error/type")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let rt = rs
-                .pointer("/error/type")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            if py_ok || pt == rt {
-                return (
-                    "match",
-                    "pass/fail agrees; sampled cut indexes are not bit-identical".into(),
-                );
-            }
-        }
-        return (
-            "fail",
-            format!("causal check py_ok={py_ok} rust_ok={rs_ok}"),
-        );
-    }
+    let _ = (py_code, rs_code);
     let (atol, rtol) = tol(op);
     match diff(py, rs, atol, rtol, "$") {
         None => ("match", format!("atol {atol:e} rtol {rtol:e}")),
@@ -286,6 +230,8 @@ fn cases() -> Vec<Value> {
         json!({"op":"backtest.run_signal","args":{"close":c,"signal":vec![1.0; c.len()],"name":"bh","cost_bps":0,"index":idx}}),
         json!({"op":"backtest.assert_causal","args":{"name":"ema_cross","params":[8,20],"close":c,"n_check":3,"seed":0}}),
         json!({"op":"backtest.assert_causal","args":{"name":"lookahead","close":c,"n_check":3,"seed":0}}),
+        json!({"op":"engine.assert_causal","args":{"name":"ema_cross","params":[8,20],"close":c,"index":idx,"n_check":3,"seed":0}}),
+        json!({"op":"engine.assert_causal","args":{"name":"ema_cross","params":[8,20],"lookahead":true,"close":c,"index":idx,"n_check":3,"seed":0}}),
         json!({"op":"engine.simulate","args":{"close":[100.0,110.0,99.0,99.0,108.9],"target":[1.0,1.0,0.0,-1.0,-1.0],"delay":1,"costs":{"commission_bps":5,"half_spread_bps":3,"slippage_bps":2,"vol_slippage_k":0,"borrow_bps_per_year":0},"index":index_days(5)}}),
         json!({"op":"engine.target_position","args":{"direction":[-1.0,0.0,1.0],"mode":"long_flat","scale":1.0}}),
         json!({"op":"engine.sizing_scale","args":{"close":c,"sizing":{"method":"vol_target","target_vol":0.1,"vol_span":20,"max_leverage":2.0}}}),

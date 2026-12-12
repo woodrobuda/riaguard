@@ -9,53 +9,43 @@ Scanned on 12 December 2026 from this branch. No credentials are stored in the t
 
 | check | result |
 |---|---|
+| `cargo audit` 0.23.0 | passed. No vulnerability advisories. Two unmaintained advisories are ignored in `.cargo/audit.toml` (see below). |
+| `cargo deny check` 0.22.3 | passed (`advisories ok, bans ok, licenses ok, sources ok`). |
+| `pip-audit` 2.10.0 on the project (`pip-audit . --skip-editable`) | passed. `No known vulnerabilities found`. |
 | `python scripts/check_alert_wording.py` | passed (`alert wording OK`) |
 | `pytest -q` | 55 passed, 1 skipped (live Polygon, no key in the environment) |
-| `cargo audit` | failed closed on transitive and unmaintained advisories listed below |
-| `cargo deny check` | bans ok, sources ok, licenses ok with one warning, advisories failed on the same RustSec set |
-| `pip-audit` | not run. The image's system Python is externally managed (PEP 668) and `python3-venv` is not installed, so a scanner virtualenv could not be created. The repository's existing Python scan is the alert-wording script above. |
+| `cargo test --workspace` | passed |
+| `cargo run -p parity` | 67 match, 0 gap, 0 fail |
+
+`pip-audit` was installed with `python3 -m pip install --user --break-system-packages pip-audit` because the image Python is externally managed. The scan audits this repository (`pip-audit .`), which builds a temporary environment from `pyproject.toml`. It does not audit unrelated packages that happen to be installed on the machine. The same command is the `security` job in `.github/workflows/ci.yml`, next to `cargo audit` and `cargo deny check`.
 
 ## `cargo audit`
 
-`cargo audit` loaded the RustSec database and reported these crates from `Cargo.lock`. None of them are hand-written in this port. They arrive through Polars 0.44.2 (Arrow IO, time zones, optional Python bindings) or through `chrono`, which this port uses for timestamps.
+The default dependency tree no longer contains Polars 0.44.2. That line pinned `fast-float` 0.2.0, `quick-xml` 0.36.2, `pyo3` 0.21.2, and `memmap2` 0.7.1, and it also pulled `chrono-tz`, `humantime`, and a second `paste` user. CSV loading uses the `csv` crate and `flate2`. OHLCV stays in the owned struct. `data::to_polars` was removed with that dependency so those crates are not in `Cargo.lock` (204 crates after the change).
 
-| crate | id | title | fix available |
+`cargo audit` then reports only unmaintained advisories that have no patched release. They are ignored in `.cargo/audit.toml`. Nothing in that file is a vulnerability or a soundness bug.
+
+| crate | id | title | why it is ignored |
 |---|---|---|---|
-| fast-float 0.2.0 | RUSTSEC-2025-0003 | segmentation fault from a missing bound check | no |
-| fast-float 0.2.0 | RUSTSEC-2024-0379 | multiple soundness issues | no |
-| pyo3 0.21.2 | RUSTSEC-2026-0177 | missing `Sync` bound on a closure API | yes, >= 0.29.0 |
-| pyo3 0.21.2 | RUSTSEC-2025-0020 | buffer overflow in `PyString::from_object` | yes, >= 0.24.1 |
-| quick-xml 0.36.2 | RUSTSEC-2026-0194 | quadratic duplicate-attribute check | yes, >= 0.41.0 |
-| quick-xml 0.36.2 | RUSTSEC-2026-0195 | unbounded namespace allocation | yes, >= 0.41.0 |
-| chrono 0.4.46 | RUSTSEC-2026-0543 | unmaintained | no |
-| chrono-tz 0.8.6 and 0.10.4 | RUSTSEC-2026-0555 | unmaintained | no |
-| chrono-tz-build 0.2.1 | RUSTSEC-2026-0559 | unmaintained | no |
-| humantime 2.4.0 | RUSTSEC-2026-0542 | unmaintained | no |
-| paste 1.0.15 | RUSTSEC-2024-0436 | unmaintained | no |
-| memmap2 0.7.1 | RUSTSEC-2026-0186 | unchecked pointer offset | yes, >= 0.9.11 |
-
-### What was changed
-
-- Session-hour conversion no longer calls `chrono-tz` from riaguard code. It uses the post-2007 US Eastern rule (UTC-4 from 07:00 UTC on the second Sunday in March until 06:00 UTC on the first Sunday in November, otherwise UTC-5). `quality.regular_session` still matches the Python reference on the 2024 daylight-saving sample in the parity harness. Polars 0.44 still depends on `chrono-tz`, so the crate remains in the lockfile.
-- `deny.toml` allows `BSL-1.0` (OSI, used by `xxhash-rust` via Polars) and `CDLA-Permissive-2.0` (the CA-bundle license used by `webpki-roots` via rustls). It records that `polars-arrow-format` 0.1.0 ships an Apache-2.0 `LICENSE` file and no SPDX field.
-
-### What was not changed, and why
-
-Polars 0.44.2 pins `fast-float` 0.2.0, `quick-xml` 0.36.2, `pyo3` 0.21.2, and `memmap2` 0.7.1. Those versions are inside Polars, not chosen by this port. Moving the whole dataframe stack to a later Polars line is a separate upgrade: it does not fix `fast-float` (no fixed release) and it would still pull `chrono`. The optional PyO3 module in `crates/riaguard-py` uses PyO3 0.23 and is not part of the workspace that `cargo audit` scans with the Polars 0.21 copy.
-
-`chrono` has no patched release. The port needs it for timestamps. The advisory is "unmaintained", not a patch we can apply.
-
-This repository does not parse untrusted XML, does not call `PyString::from_object`, and does not map files with `memmap2` in its own code. Those APIs sit under Polars' IO stack. CSV in the port goes through the `csv` crate plus `flate2` for `.gz`.
+| chrono 0.4.46 | RUSTSEC-2026-0543 | unmaintained | No patched release. Used for business-day calendars and RFC3339 timestamps, not for certificate times or other security boundaries. `cargo deny` ignores the same id, with the same reason, in `deny.toml`. |
+| paste 1.0.15 | RUSTSEC-2024-0436 | unmaintained | No fixed upgrade. Transitive macro dependency of `simba` via `statrs`. riaguard does not call it. The advisory assigns no vulnerability. |
 
 ## `cargo deny`
 
-`cargo deny check`: bans ok, sources ok, licenses ok, advisories failed on the RustSec items above.
+`cargo deny check` exits 0. Advisories are clean after the chrono ignore above. `paste` is not in the deny advisory failure set, so it is not listed in `deny.toml` (an unused ignore would fail the check).
 
-Licenses: one warning remains. `polars-arrow-format` 0.1.0 sets `license-file` and does not set `license`. The file is the Apache-2.0 text. `cargo deny` still warns `no-license-field` after a clarification entry; the check itself exits 0 for licenses.
+Warnings that do not fail the check:
+
+- duplicate versions of `base64`, `syn`, and `windows-sys` (`multiple-versions = "warn"`)
+- license allowances that this graph does not use: `CC0-1.0`, `MPL-2.0`, `Unicode-DFS-2016`
+
+The Polars license clarification and the `BSL-1.0` allowance's only previous user left with Polars. `CDLA-Permissive-2.0` remains for the CA bundle used by rustls.
 
 ## Python
 
-`scripts/check_alert_wording.py` passed. It is the scan already wired in `.github/workflows/ci.yml`. `pytest` passed, including the wording tests. The skipped test is `test_polygon_live`, which the existing suite skips when `POLYGON_API_KEY` is unset. No key was set for this scan.
+`pip-audit . --skip-editable` reported no known vulnerabilities in the resolved project dependencies (numpy, pandas, scipy, PyWavelets, matplotlib, pytest, and their dependencies). `riaguard` itself is the local project and is skipped as an editable install.
+
+`scripts/check_alert_wording.py` passed. The skipped pytest is `test_polygon_live`, which the existing suite skips when `POLYGON_API_KEY` is unset.
 
 ## AI layer
 

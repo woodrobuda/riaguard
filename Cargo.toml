@@ -30,7 +30,6 @@ rustfft = "6.2"
 statrs = "0.18"
 csv = "1"
 flate2 = "1"
-polars = { version = "0.44.2", default-features = false, features = ["csv", "temporal", "fmt"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time"] }
 axum = { version = "0.7", features = ["json"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }

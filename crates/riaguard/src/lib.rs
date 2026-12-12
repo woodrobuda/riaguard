@@ -23,6 +23,7 @@ pub mod error;
 pub mod explain;
 pub mod metrics;
 pub mod num;
+mod numpy_rng;
 pub mod plugins;
 pub mod quality;
 pub mod signals;
@@ -31,6 +32,7 @@ pub mod splits;
 pub mod strategies;
 pub mod streaming;
 pub mod wavelet;
+mod ziggurat_tables;
 
 pub use error::{msg, Error, Result};
 

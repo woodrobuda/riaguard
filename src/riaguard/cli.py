@@ -5,14 +5,16 @@
 Contract ``riaguard.cli.v1``. Analysis and alerts only. Not investment advice.
 This module does not change existing library behavior; it calls it.
 
-AI narrative ops are not implemented here. The Rust binary serves those when
-``RIAGUARD_AI=on``. With AI unset, both engines still run every analysis op.
+``ai.status`` and ``ai.explain_alert`` match the Rust CLI envelope. With
+``RIAGUARD_AI`` unset they report ``ai_disabled`` (status still returns
+``enabled: false``) and do not call a model. Other analysis ops are unchanged.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -37,6 +39,17 @@ from riaguard import streaming as st
 from riaguard.costs import CostModel
 
 CONTRACT = "riaguard.cli.v1"
+AI_DISABLED = (
+    "AI is disabled. Set RIAGUARD_AI=on to draft explanations. Analysis ops are unaffected."
+)
+AI_NO_BACKEND = (
+    "AI is enabled but this process has no model backend wired in the request. "
+    "Use the library with a mock or set RIAGUARD_AI_BASE_URL and call riaguard-ai."
+)
+
+
+def _ai_enabled() -> bool:
+    return os.environ.get("RIAGUARD_AI", "") in ("on", "1", "true", "TRUE")
 
 
 def _finite(v):
@@ -666,8 +679,12 @@ def dispatch(req: dict) -> tuple[dict, int]:
     if not isinstance(req, dict) or "op" not in req:
         return err(None, "bad_request", "request needs an op field"), 2
     op = req["op"]
+    if op == "ai.status":
+        return ok(op, {"enabled": _ai_enabled(), "engine": "python"}), 0
     if op.startswith("ai."):
-        return err(op, "unsupported_op", "AI ops are served by the Rust binary; this Python CLI is the analysis reference"), 1
+        if not _ai_enabled():
+            return err(op, "ai_disabled", AI_DISABLED), 1
+        return err(op, "value_error", AI_NO_BACKEND), 1
     fn = OPS.get(op)
     if fn is None:
         return err(op, "unsupported_op", f"unknown op {op!r}"), 1

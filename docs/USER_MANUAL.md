@@ -136,7 +136,7 @@ MCP clients can speak newline-delimited JSON-RPC on stdio, or `POST /mcp` on loo
 export RIAGUARD_AI=off
 ```
 
-Unset is also off. With AI off, `ai.explain_alert` returns `ai_disabled`, the HTTP server is not started by the library's serve function, and analysis ops behave as they do with the package alone. No model endpoint is contacted.
+Unset is also off. With AI off, both the Python CLI and the Rust CLI return `ai_disabled` for `ai.explain_alert`, the HTTP server is not started by the library's serve function, and analysis ops behave as they do with the package alone. No model endpoint is contacted.
 
 ### Use a local model
 

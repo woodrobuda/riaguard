@@ -12,9 +12,9 @@ Tolerances, absolute plus relative:
 - `1e-8`: filters, Butterworth coefficients, group delay, Hilbert, rolling windows
 - `1e-6`: Welch/periodogram, Kalman, wavelets, PBO, walk-forward scores
 
-Synthetic generators do **not** reproduce NumPy's Generator bit stream. Their indexes (business days, column names) are compared; price paths are a documented gap. Pass explicit arrays into analysis ops when both engines must see the same numbers.
+Synthetic prices and ticks use NumPy's default Generator (PCG64 and the ziggurat normal and exponential samplers), so the same seed matches. `assert_causal` error indexes use that same integer stream.
 
-AI ops are Rust-only. The Python CLI returns `unsupported_op`. With `RIAGUARD_AI` unset the Rust CLI returns `ai_disabled` and does not contact a model.
+`ai.status` and `ai.explain_alert` return the same JSON on both CLIs. With `RIAGUARD_AI` unset, status reports `enabled: false` and explain returns `ai_disabled`. The `engine` field is the only value allowed to differ.
 
 | op | status | note |
 |---|---|---|
@@ -41,8 +41,10 @@ AI ops are Rust-only. The Python CLI returns `unsupported_op`. With `RIAGUARD_AI
 | `strategies.compute` | match | atol 1e-8 rtol 1e-9 |
 | `strategies.compute` | match | atol 1e-8 rtol 1e-9 |
 | `backtest.run_signal` | match | atol 1e-8 rtol 1e-9 |
-| `backtest.assert_causal` | match | pass/fail agrees; sampled cut indexes are not bit-identical |
-| `backtest.assert_causal` | match | pass/fail agrees; sampled cut indexes are not bit-identical |
+| `backtest.assert_causal` | match | atol 1e-8 rtol 1e-9 |
+| `backtest.assert_causal` | match | atol 1e-8 rtol 1e-9 |
+| `engine.assert_causal` | match | atol 1e-8 rtol 1e-9 |
+| `engine.assert_causal` | match | atol 1e-8 rtol 1e-9 |
 | `engine.simulate` | match | atol 1e-8 rtol 1e-9 |
 | `engine.target_position` | match | atol 1e-8 rtol 1e-9 |
 | `engine.sizing_scale` | match | atol 1e-8 rtol 1e-9 |
@@ -73,15 +75,15 @@ AI ops are Rust-only. The Python CLI returns `unsupported_op`. With `RIAGUARD_AI
 | `spectral.rolling_causal` | match | atol 1e-6 rtol 1e-6 |
 | `quality.check_bars` | match | atol 1e-8 rtol 1e-9 |
 | `plugins.list` | match | atol 1e-8 rtol 1e-9 |
-| `data.synthetic_prices` | gap | business-day index matches; price path is not NumPy's Generator |
-| `data.synthetic_ticks` | gap | same column schema; tick times follow a different RNG than NumPy |
-| `data.fetch` | gap | business-day index matches; price path is not NumPy's Generator |
-| `ai.status` | gap | Rust-only advisory feature; Python returns unsupported_op |
-| `ai.explain_alert` | gap | Rust-only advisory feature; Python returns unsupported_op |
+| `data.synthetic_prices` | match | atol 1e-8 rtol 1e-9 |
+| `data.synthetic_ticks` | match | atol 1e-8 rtol 1e-9 |
+| `data.fetch` | match | atol 1e-8 rtol 1e-9 |
+| `ai.status` | match | atol 1e-8 rtol 1e-9 |
+| `ai.explain_alert` | match | atol 1e-8 rtol 1e-9 |
 | `streaming.iir` | match | atol 1e-8 rtol 1e-9 |
 | `spectral.zero_phase` | match | atol 1e-6 rtol 1e-6 |
 | `backtest.walk_forward` | match | atol 1e-6 rtol 1e-6 |
 | `engine.walk_forward` | match | atol 1e-6 rtol 1e-6 |
 | `metrics.pbo` | match | atol 1e-6 rtol 1e-6 |
 
-**Summary:** 60 match, 5 gap, 0 fail, 65 ops.
+**Summary:** 67 match, 0 gap, 0 fail, 67 ops.

@@ -106,23 +106,22 @@ Scalar results use `{"value": ...}`. Series use `{"values": [...]}`.
 | `metrics.*` | the matching Python function |
 | `splits.walk_forward` / `splits.purged_kfold` | `{folds}` |
 | `quality.check_bars` / `clean_bars` / `expected_sessions` / `bad_ticks` / `adjust_for_splits` / `regular_session` | the matching report |
-| `data.synthetic_prices` / `data.synthetic_ticks` | OHLCV or ticks. See the gap below |
+| `data.synthetic_prices` / `data.synthetic_ticks` | OHLCV or ticks. Same seed matches NumPy's default Generator |
 | `data.load_csv` | OHLCV |
 | `data.fetch` | `{frame, source}`; `allow_network` defaults to false |
 | `plugins.list` | `{names}` |
-| `ai.status` / `ai.explain_alert` / `ai.regime_summary` | Rust only |
+| `ai.status` | `{enabled, engine}` even when AI is unset (`enabled` is false) |
+| `ai.explain_alert` / `ai.regime_summary` | `ai_disabled` when `RIAGUARD_AI` is unset. Same message on both CLIs |
 
 `data.fetch` with `allow_network: false` returns source `synthetic (network disabled)` and does not open a socket. That default keeps tests and the simulation driver offline.
 
 ## What is not bit-identical
 
-- `engine` in the envelope.
-- `data.synthetic_prices` and `data.fetch` share the business-day index and the column schema. The price path is not NumPy's Generator stream. Pass `close` arrays into analysis ops when both engines must see the same numbers.
-- `data.synthetic_ticks` has the same columns. Arrival times follow a different generator.
-- `assert_causal` agrees on pass or fail. The internal cut indexes are not the NumPy stream, so the index inside an error string can differ. The error type is `assertion_error`.
+- `engine` in the envelope (`python` or `rust`). With `RIAGUARD_AI` unset, `ai.status` still differs only in that field.
 - `rolling_causal` on the CLI accepts the built-in `zero_phase` filter. Arbitrary Python callables stay on the Python function, not on this contract.
 - Wavelets on the Rust CLI are `haar`, `db2`, and `db4`.
 - Plug-ins: Python discovers `riaguard.plugins` entry points. Rust uses `PluginRegistry` and the CLI lists an empty set unless a process registers one. There is no entry-point scan in the binary.
-- AI ops: Python returns `unsupported_op`. Rust returns `ai_disabled` unless `RIAGUARD_AI=on`. See `docs/PARITY.md`.
+
+`data.synthetic_prices`, `data.synthetic_ticks`, and the offline `data.fetch` fallback draw from NumPy's default Generator (PCG64, ziggurat normal, ziggurat exponential) in the same order as `src/riaguard/data.py`. `assert_causal` samples its cut index with `Generator.integers` on that stream, so the index inside an `assertion_error` matches. The error type is `assertion_error`.
 
 Float comparison for a driver should use the tolerances in `docs/PARITY.md` (about `1e-8` for closed forms and `1e-6` for Welch, Kalman, wavelets, and PBO).

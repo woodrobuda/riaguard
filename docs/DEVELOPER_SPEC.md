@@ -18,7 +18,7 @@ riaguard is analysis and alerts only. The Rust port does not add order placement
 | `crates/parity` | differential harness, writes `docs/PARITY.md` |
 | `crates/riaguard-py` | optional PyO3 module `riaguard_rs`, separate Cargo workspace |
 
-The numeric kernels use `ndarray` for the Kalman updates and `chrono` for calendars. US Eastern session hours use the post-2007 daylight-saving rule directly, so the port does not depend on `chrono-tz`. OHLCV tables are a small owned struct. Polars 0.44 is a dependency and `data::to_polars` builds a `DataFrame` from that struct for callers who want Arrow columns. Bar aggregation and pandas-style indexes stay in the owned struct so the values match the reference without a dataframe-library conversion in the hot path.
+The numeric kernels use `ndarray` for the Kalman updates and `chrono` for calendars. US Eastern session hours use the post-2007 daylight-saving rule directly, so the port does not depend on `chrono-tz`. OHLCV tables are a small owned struct. Polars is not a dependency: its 0.44 line pinned `fast-float`, `quick-xml` 0.36, `pyo3` 0.21, and `memmap2` 0.7, and CSV loading already uses the `csv` crate. Bar aggregation and pandas-style indexes stay in the owned struct.
 
 ## Crates
 
@@ -52,9 +52,9 @@ Tolerances are per op: exact for strings and integers, about `1e-8` for closed f
 
 The planning notes covered several products. This repository is only riaguard, so parsers, gdbm, nmap, and order-entry items from those notes are not here.
 
-- **PyO3** is an optional module named `riaguard_rs`, not a replacement for `import riaguard`. Replacing the import would stop the Python package from being the reference. Build it with `cargo build --manifest-path crates/riaguard-py/Cargo.toml` when Python headers are installed. It is excluded from the main workspace so its PyO3 crate does not clash with Polars' optional Python bindings.
+- **PyO3** is an optional module named `riaguard_rs`, not a replacement for `import riaguard`. Replacing the import would stop the Python package from being the reference. Build it with `cargo build --manifest-path crates/riaguard-py/Cargo.toml` when Python headers are installed. It is excluded from the main workspace so the default audit graph does not link libpython.
 - **Plug-ins** are an explicit `Plugin` trait. `importlib` entry points are a Python mechanism. The CLI reports an empty list, which matches a checkout with no plug-ins installed.
-- **Synthetic RNG** is a documented gap. NumPy's Generator (SeedSequence + PCG64 + ziggurat) is not reproduced. Downstream functions match when they receive the same arrays.
+- **Synthetic RNG** reproduces NumPy 2.5.5's default Generator: `SeedSequence`, PCG64, and the double ziggurat normal and exponential samplers. `assert_causal` uses `Generator.integers` from that stream, then the engine perturbation continues with `Generator.normal`.
 - **Wavelets** implement periodized `haar`, `db2`, and `db4`, which covers the defaults and the tests. Other PyWavelets names return an error.
 - **`rolling_causal` on the CLI** is the built-in zero-phase filter. The Rust function still accepts any closure.
 - **Yahoo download** in Rust is allow-listed and falls back to synthetic data. It does not import yfinance. Tests leave `allow_network` false.
@@ -79,4 +79,4 @@ cargo test --workspace
 cargo run -p parity
 ```
 
-Rust 1.100.1 is pinned in `rust-toolchain.toml` because current Polars transitive crates need a recent stable compiler. The toolchain file is the CI pin as well.
+Rust 1.100.1 is pinned in `rust-toolchain.toml`. The toolchain file is the CI pin as well. `cargo audit`, `cargo deny check`, and `pip-audit` run in the `security` CI job. Unmaintained advisories with no fix are listed in `audit.toml` and `deny.toml`; vulnerability advisories are not ignored.

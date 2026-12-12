@@ -625,7 +625,7 @@ fn run(op: &str, a: &Value) -> Result<Value, CliError> {
             )
             .map_err(val)?;
             Ok(
-                json!({"index": t.index.iter().map(|x| iso(*x)).collect::<Vec<_>>(), "price": arr(&t.price), "size": arr(&t.size)}),
+                json!({"index": t.index.iter().map(|x| data::format_pandas_iso(*x)).collect::<Vec<_>>(), "price": arr(&t.price), "size": arr(&t.size)}),
             )
         }
         "data.load_csv" => {
