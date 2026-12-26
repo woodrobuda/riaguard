@@ -5,3 +5,6 @@ __pycache__/
 data/*.csv
 target/
 *.docx.bak
+research/cache/
+research/cache_download.log
+research/study_run.log
